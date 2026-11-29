@@ -293,10 +293,16 @@
           $('gate').classList.add('hidden');
           setStatus('AR camera ready');
           if (ar.callbacks) {
-            ar.callbacks.onFaceVisibilityChanged = visible => {
+            const showFace = visible => {
               $('faceState').textContent = visible ? '● Face detected · tracking active' : '○ Face not detected · look at camera';
               $('faceState').style.color = visible ? '#55df9a' : '#c3c5ce';
             };
+            ar.callbacks.onFaceVisibilityChanged = showFace;
+            ar.callbacks.onFaceTracked = faces => {
+              const detected = Array.isArray(faces) && faces.some(face => face && face.detected);
+              showFace(detected);
+            };
+            $('faceState').textContent = 'Face tracking active · look at camera';
           }
           renderEffects(cfg.effects || []);
         } catch (e) {
@@ -306,33 +312,52 @@
         }
       }
 
-      function renderEffects(list) {
-        const visible = list.filter(e => e.category === currentCategory || (currentCategory === 'trending' && e.category === 'trending'));
-        $('effects').innerHTML = '';
-        visible.forEach(e => {
+      async function assetExists(path) {
+        try {
+          const response = await fetch(new URL(path, location.href).href, { method: 'HEAD', cache: 'no-store' });
+          return response.ok;
+        } catch (_) { return false; }
+      }
+
+      async function renderEffects(list) {
+        const visible = list.filter(e => e.category === currentCategory);
+        const container = $('effects');
+        container.innerHTML = '';
+        if (!visible.length) {
+          container.innerHTML = '<p style="grid-column:1/-1;color:#aaa;font-size:12px">Is category mein abhi koi installed live effect nahi hai.</p>';
+          $('effectHelp').textContent = 'Official .deepar assets install hone par effects yahan dikhaye jayenge.';
+          return;
+        }
+        let installed = 0;
+        for (const e of visible) {
+          const effectPath = e.url || e.asset;
+          const ready = !!effectPath && (e.url ? true : await assetExists(e.asset));
           const b = document.createElement('button');
           b.type = 'button'; b.dataset.effect = e.id;
-          const effectPath = e.asset || e.url;
-          const ready = !!effectPath;
           b.disabled = !ready;
-          b.innerHTML = '<span class="emoji">' + (e.emoji || '✨') + '</span><span>' + e.name + '</span>' + (!ready ? '<small>Asset needed</small>' : '');
+          b.innerHTML = '<span class="emoji">' + (e.emoji || '✨') + '</span><span>' + e.name + '</span>' + (!ready ? '<small>Asset missing</small>' : '');
           b.classList.toggle('active', e.id === 'aviators');
-          b.title = ready ? 'Apply ' + e.name : 'Add the official .deepar file at: ' + (e.asset || '');
+          b.title = ready ? 'Apply ' + e.name : 'Required .deepar file is not present in this ZIP';
+          if (ready) installed++;
           b.onclick = async () => {
-            if (!ar || !effectPath) return;
+            if (!ar || !ready) return;
             try {
               setStatus('Loading ' + e.name + '…'); b.classList.add('busy');
               await ar.switchEffect(effectPath);
               document.querySelectorAll('#effects button').forEach(x => x.classList.toggle('active', x === b));
               setStatus(e.name + ' active');
-            } catch (err) { setStatus('Effect could not load. Check the asset file and path.'); console.error(err); }
-            finally { b.classList.remove('busy'); }
+              $('faceState').textContent = 'Face tracking active · look at camera';
+            } catch (err) {
+              setStatus('Effect failed: ' + (err.message || 'asset could not load'));
+              console.error('DeepAR effect load failed:', effectPath, err);
+            } finally { b.classList.remove('busy'); }
           };
-          $('effects').appendChild(b);
-        });
-        if (!visible.length) $('effects').innerHTML = '<p style="grid-column:1/-1;color:#aaa;font-size:12px">No effects in this category yet.</p>';
-        const pending = visible.filter(e => !e.url).length;
-        $('effectHelp').textContent = pending ? pending + ' effects are catalogue placeholders until their licensed .deepar assets are installed. Aviators is currently live.' : 'Select a live effect to apply it to the camera.';
+          container.appendChild(b);
+        }
+        const missing = visible.length - installed;
+        $('effectHelp').textContent = missing
+          ? installed + ' live effect(s) ready; ' + missing + ' need their original licensed .deepar asset files. Missing files are disabled so broken effects cannot be selected.'
+          : 'All effects in this category are installed. Select one to apply it live.';
       }
 
       $('effectCats').addEventListener('click', e => {
@@ -349,7 +374,7 @@
           setStatus(blurEnabled ? 'Background blur on' : 'Background blur off');
         } catch (e) { blurEnabled = false; setStatus('Background blur unavailable in this browser/session'); console.error(e); }
       };
-      $('faceStatusBtn').onclick = () => alert('DeepAR face tracking starts with a face-tracking effect. Look straight at the camera with good lighting. Status appears above the effect categories.');
+      $('faceStatusBtn').onclick = () => alert('Aviators lens loads with face tracking. Look straight at the camera in bright, even lighting. If face status does not change, reload the page and allow camera permission. Other lenses need their original .deepar files.');
 
       function download(dataUrl, name) {
         const a = document.createElement('a');
@@ -555,7 +580,7 @@
 
       $('photo').onclick = () => $('capture').click();
       $('retry').onclick = e => { e.preventDefault(); init(); };
-      $('help').onclick = () => alert('Aviators is the only live effect bundled here. The official DeepAR Free Effects Pack contains separate .deepar assets. Open the official effects page from the setup guide in this ZIP, download the pack on a computer if Android download fails, then copy the .deepar files into assets/deepar/. Also verify your Web App license key for your exact domain.');
+      $('help').onclick = () => alert('This ZIP includes the Aviators sample only. Other tiles need the original DeepAR .deepar files; they are not included in this project and cannot be recreated from names or emojis. Download the official Free Effects Pack, copy the required files into assets/deepar/, then deploy the whole folder. Check your DeepAR license for this domain.');
 
       init();
     })();
